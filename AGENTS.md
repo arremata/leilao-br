@@ -235,6 +235,8 @@ The full platform will include:
 
 ## Changelog
 
+- **2026-12-27** — Tirou as páginas `/imovel/{id}` do app dos resultados de busca (`X-Robots-Tag: noindex` no `vercel.json`). Quem chega sem conta, inclusive o Google, vê ali só a tela de entrada, e o Search Console listou uma delas como rastreada e não indexada. A versão para a busca é a página pública em `www.argosleiloes.com.br/imoveis/caixa/`; links compartilhados e o acesso com conta não mudam.
+
 - **2026-10-20** — Corrigiu a casa da logo para seguir a logo oficial: as
   paredes deixaram de sair por cima do telhado (os dois "calombos"). Vale para
   a casinha do topo, o favicon, os ícones do app (192, 512 e iPhone) e o ícone

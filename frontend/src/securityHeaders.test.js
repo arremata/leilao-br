@@ -35,3 +35,12 @@ test('production CSP limits remote property images to the Caixa catalog origin',
     "img-src 'self' data: blob: https://venda-imoveis.caixa.gov.br https://vercel.live https://*.vercel.live",
   );
 });
+
+// Sem conta, /imovel/{id} mostra a tela de entrada. A versão para a busca é a
+// página pública do imóvel em www.argosleiloes.com.br/imoveis/caixa/.
+test('only property routes of the app are kept out of search results', () => {
+  const noindexSources = vercelConfig.headers
+    .filter(({ headers }) => headers.some(({ key, value }) => key === 'X-Robots-Tag' && value === 'noindex'))
+    .map(({ source }) => source);
+  assert.deepEqual(noindexSources, ['/imovel/(.*)']);
+});
