@@ -32,6 +32,7 @@ def test_catalog_card_matches_frontend_contract():
         "first_auction_at": datetime(2099, 8, 4, 10, tzinfo=ZoneInfo("America/Sao_Paulo")),
         "second_auction_at": None, "first_auction_price": 300000.0,
         "second_auction_price": None, "lat": -25.4, "lng": -49.2,
+        "last_seen_at": datetime(2026, 12, 18, 12, tzinfo=ZoneInfo("America/Sao_Paulo")),
         "photo_url": "https://example.com/photo.jpg",
         "detail_url": "https://example.com/property", "status": "active", "descricao_raw": "",
         "matricula": "91.048", "edital_url": "https://example.com/edital.pdf",
@@ -49,6 +50,7 @@ def test_catalog_card_matches_frontend_contract():
     assert card["minBid"] == 300000.0
     assert card["auctionDiscount"] == 25.0
     assert card["endsAt"] == "2099-08-04T10:00:00-03:00"
+    assert card["lastSeenAt"] == "2026-12-18T12:00:00-03:00"
     assert card["photoUrl"] == "https://example.com/photo.jpg"
     assert card["auctionUrl"] == "https://example.com/property"
     assert card["matricula"] == "91.048"

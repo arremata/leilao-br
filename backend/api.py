@@ -162,6 +162,11 @@ def _property_card(
     if p.avaliacao and current_price:
         auction_discount = round((p.avaliacao - current_price) / p.avaliacao * 100, 2)
 
+    # SQLite drops the timezone; last_seen_at is always stored in UTC.
+    last_seen_at = p.last_seen_at
+    if last_seen_at is not None and last_seen_at.tzinfo is None:
+        last_seen_at = last_seen_at.replace(tzinfo=timezone.utc)
+
     itbi = get_itbi(p.uf or "", p.city or "")
     card = {
         "id": p.id,
@@ -188,6 +193,7 @@ def _property_card(
         "firstAuctionPrice": p.first_auction_price,
         "secondAuctionPrice": p.second_auction_price,
         "endsAt": _iso(next_auction_at),
+        "lastSeenAt": _iso(last_seen_at),
         "lat": p.lat,
         "lng": p.lng,
         "photoUrl": p.photo_url,

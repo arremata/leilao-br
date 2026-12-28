@@ -4,7 +4,7 @@ Este é o contexto curto e não técnico para conversas sobre produto. Ele descr
 o que o Argos é, o que já existe e quais limites devem ser respeitados. Para
 decisões já tomadas, consulte também `docs/PRODUCT_DECISIONS.md`.
 
-Última atualização: 19 de outubro de 2026.
+Última atualização: 28 de dezembro de 2026.
 
 ## Padrão visual
 
@@ -278,6 +278,9 @@ ação equivalente à modalidade.
   retomam do ponto persistido pela execução anterior, inclusive quando a rotina
   é repetida no mesmo dia. A importação recusa snapshots vazios, incompatíveis
   ou muito menores que o catálogo atual antes de remover qualquer imóvel.
+  Quando a coleta automática está indisponível, a lista oficial baixada por uma
+  pessoa pode ser importada. Ela atualiza preços e retiradas, mas não traz datas
+  de leilão, ocupação nem documentos; o que já se sabia é mantido.
 - O navegador acessa catálogo e dados de conta somente pelos serviços do Argos;
   as tabelas do banco não formam uma API pública paralela.
 - Estimativas de mercado usam referências regionais e comparáveis previamente

@@ -1,0 +1,73 @@
+name: Caixa manual list import
+
+# A person downloads the official list from Caixa's site and uploads it to the
+# data branch below. This workflow never opens Caixa's list or detail pages.
+on:
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Database environment
+        type: choice
+        required: true
+        default: staging
+        options:
+          - staging
+          - Production
+      uf:
+        description: State of the uploaded list (file Lista_imoveis_<UF>.csv)
+        required: true
+        default: PR
+
+permissions:
+  contents: read
+
+concurrency:
+  group: caixa-ingestion
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.target_environment }}
+    env:
+      DATABASE_URL: ${{ secrets.INGEST_DATABASE_URL }}
+      PYTHONUNBUFFERED: "1"
+      LIST_UF: ${{ inputs.uf }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      # Data only: the code that runs always comes from the checkout above.
+      - uses: actions/checkout@v5
+        with:
+          ref: lista-caixa
+          path: lista-caixa
+
+      - name: Validate inputs
+        run: |
+          test -n "$DATABASE_URL"
+          [[ "$LIST_UF" =~ ^[A-Z]{2}$ ]]
+          list_file="$GITHUB_WORKSPACE/lista-caixa/Lista_imoveis_$LIST_UF.csv"
+          [[ -f "$list_file" && ! -L "$list_file" ]] || {
+            echo "::error::Lista_imoveis_$LIST_UF.csv not found in the lista-caixa branch"
+            exit 1
+          }
+          echo "LIST_FILE=$list_file" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Import the list
+        working-directory: backend
+        run: python -m ingestion.run --uf "$LIST_UF" --file "$LIST_FILE" --max-age-days 7
+
+      - name: Refresh analyses changed by catalog ingestion
+        working-directory: backend
+        run: timeout --signal=TERM --kill-after=30s 10m python -m enrichment.materialize --ufs "$LIST_UF"

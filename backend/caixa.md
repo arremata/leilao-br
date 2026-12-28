@@ -35,7 +35,25 @@ analyze endpoint — never in bulk during ingest.
   then requests the CSV via the browser's own request API.
 - **Manual fallback:** any caller can inject `csv_bytes` (or the CLI `--file`
   flag) to ingest a manually downloaded CSV and skip fetching entirely. This is
-  the escape hatch if the bot gate ever blocks automated fetches.
+  the escape hatch if the bot gate ever blocks automated fetches. With a file,
+  detail pages are not opened: known dates and documents are kept, and the
+  listing is dated by the list's own "Data de geração".
+
+### Uploading a list by hand
+
+Automated downloads have failed since 28/11/2026, consistent with the bot gate
+refusing the worker. Do not try to get around it; use the official list instead.
+
+1. A person downloads the state list from Caixa's site, in their own browser.
+2. Upload it as `Lista_imoveis_<UF>.csv` to the `lista-caixa` branch. The branch
+   only holds data; code always runs from `main`.
+3. Run the **Caixa manual list import** Action, first on `staging`, then on
+   `Production`. Lists without a date or older than 7 days are refused, and so
+   is a list with fewer than 70% of the active listings.
+
+The list has no auction dates, occupancy or documents. New listings stay without
+them, and a listing that goes to a new auction of the same type keeps its old
+dates, so it stays hidden as ended until its dates are known.
 
 ### Parsing rules (`parse_caixa_csv`)
 
@@ -123,7 +141,8 @@ For each normalized listing:
     (Prices are stored as `Float`; integer-cents would be the cleaner long-term
     fix.)
   - **`praca_change`** — emitted when `modalidade` changed (e.g. moving from 1st
-    to 2nd praça / to direct sale).
+    to 2nd praça / to direct sale). Dates and prices of the previous auction are
+    cleared, because they belong to a sale that is over.
   - If any event fired → counts as **updated**; otherwise **unchanged**.
 - **Removed detection** — after processing the batch, any row that is currently
   `active` for this **source + UF** but was **not seen this run** is flipped to

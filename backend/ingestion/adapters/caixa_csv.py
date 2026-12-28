@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import unicodedata
+from datetime import date, datetime
 from typing import Optional
 from urllib.parse import parse_qs, urljoin, urlparse
 
@@ -392,17 +394,35 @@ def _is_header_row(cells: list[str]) -> bool:
     )
 
 
+_GENERATED_AT_RE = re.compile(r"gera[cç][aã]o\s*:?[\s;]*(\d{2}/\d{2}/\d{4})", re.IGNORECASE)
+
+
+def _decode_csv(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1", errors="replace")
+
+
+def parse_list_date(raw: bytes) -> Optional[date]:
+    """Return the "Data de geração" Caixa prints above the header, if present."""
+    preamble = "\n".join(_decode_csv(raw).splitlines()[:5])
+    match = _GENERATED_AT_RE.search(preamble)
+    if match is None:
+        return None
+    try:
+        return datetime.strptime(match.group(1), "%d/%m/%Y").date()
+    except ValueError:
+        return None
+
+
 def parse_caixa_csv(raw: bytes) -> list[RawListing]:
     """Decode Latin-1 CSV bytes, locate the header row, and return one
     RawListing per data row keyed by canonical raw keys (see CAIXA_HEADER_MAP)."""
     # Pre-normalize the map keys with NFKD so they match the NFKD-normalized CSV headers.
     _norm_map = {_norm_header(k): v for k, v in CAIXA_HEADER_MAP.items()}
 
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        text = raw.decode("latin-1", errors="replace")
-    lines = [ln for ln in text.splitlines()]
+    lines = _decode_csv(raw).splitlines()
 
     header_idx = None
     header_keys: list[str] = []

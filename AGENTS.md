@@ -235,6 +235,14 @@ The full platform will include:
 
 ## Changelog
 
+- **2026-12-28** — Criou a importação da lista oficial da Caixa baixada por uma
+  pessoa, porque a coleta automática falha desde 28/11. A Action "Caixa manual
+  list import" lê o arquivo da branch `lista-caixa`, não abre as páginas
+  protegidas da Caixa (só confere se a foto existe) e
+  recusa listas sem data ou com mais de 7 dias. Quando um imóvel muda de
+  modalidade, as datas e os preços do leilão anterior são apagados. A API do
+  catálogo passou a informar `lastSeenAt`, a data em que o imóvel foi visto na
+  lista.
 - **2026-10-20** — Corrigiu a casa da logo para seguir a logo oficial: as
   paredes deixaram de sair por cima do telhado (os dois "calombos"). Vale para
   a casinha do topo, o favicon, os ícones do app (192, 512 e iPhone) e o ícone
