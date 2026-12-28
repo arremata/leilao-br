@@ -4,6 +4,10 @@
 > `.github/workflows/ingest.yml`; manual runs support configurable environment,
 > UFs, limit, and geocoding, and the production PR catalog runs daily.
 
+> **28/12/2026:** automated downloads have failed since 28/11 and GitHub disabled
+> the schedule for inactivity. The manual path is in `backend/caixa.md`,
+> "Uploading a list by hand" (`.github/workflows/import-list.yml`).
+
 ## Why GitHub Actions
 
 The ingestion worker (`backend/ingestion/worker.py`) drives a **headed real

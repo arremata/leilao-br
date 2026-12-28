@@ -154,3 +154,102 @@ def test_run_cli_with_file(tmp_path):
     assert summary.inserted == 1
     with factory() as s:
         assert s.query(Property).filter_by(source_id="555").count() == 1
+
+
+# --- list downloaded by hand (--file) ----------------------------------------
+
+from datetime import date, datetime, timezone
+
+import pytest
+
+from ingestion.adapters.caixa_csv import parse_list_date
+from ingestion.run import SnapshotValidationError, _validate_list_date
+
+
+def _write_list(tmp_path, modalidade="Leilão SFI - Edital Único", generated="18/12/2026"):
+    path = tmp_path / "Lista_imoveis_PR.csv"
+    path.write_bytes((
+        f" Lista de Imóveis da Caixa;;Data de geração:;{generated};;;;;;;\n"
+        " N° do imóvel;UF;Cidade;Bairro;Endereço;Preço;Valor de avaliação;Desconto;"
+        "Financiamento;Descrição;Modalidade de venda;Link de acesso\n\n"
+        " 555 ;PR ;CURITIBA ;CENTRO ;RUA Z, N. 9 ;10.000,00;20.000,00;50.00;Não;"
+        f"Casa, 40.00 de área total, 1 qto(s).;{modalidade};"
+        "https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=555\n"
+    ).encode("latin-1"))
+    return path
+
+
+async def _no_detail_pages(urls):
+    raise AssertionError("a manual list must not open Caixa detail pages")
+
+
+def _import(factory, path):
+    return run_cli(
+        ["--uf", "PR", "--file", str(path)], session_factory=factory,
+        validate_photo_url=_stub_validate_photo_url,
+        fetch_auction_dates=_no_detail_pages,
+    )
+
+
+def test_parse_list_date_reads_caixa_preamble():
+    assert parse_list_date(" Lista;;Data de geração:;14/07/2026;;\n".encode("latin-1")) == date(2026, 7, 14)
+    assert parse_list_date(b"UF;Cidade\nPR;CURITIBA\n") is None
+
+
+def test_validate_list_date_rejects_undated_old_and_future_lists():
+    today = date(2026, 12, 28)
+    _validate_list_date(date(2026, 12, 28), 7, today)
+    _validate_list_date(date(2026, 12, 21), 7, today)
+    for bad in (None, date(2026, 12, 20), date(2026, 12, 29)):
+        with pytest.raises(SnapshotValidationError):
+            _validate_list_date(bad, 7, today)
+
+
+def test_run_cli_refuses_old_list_before_writing(tmp_path):
+    factory = _factory()
+    with pytest.raises(SnapshotValidationError):
+        run_cli(
+            ["--file", str(_write_list(tmp_path, generated="01/01/2020")), "--max-age-days", "7"],
+            session_factory=factory, validate_photo_url=_stub_validate_photo_url,
+        )
+    with factory() as s:
+        assert s.query(Property).count() == 0
+
+
+def test_manual_list_keeps_known_dates_and_uses_its_own_date(tmp_path):
+    factory = _factory()
+    path = _write_list(tmp_path)
+    _import(factory, path)
+    with factory() as s:
+        prop = s.query(Property).one()
+        assert (prop.last_seen_at.year, prop.last_seen_at.month, prop.last_seen_at.day) == (2026, 12, 18)
+        prop.first_auction_at = datetime(2027, 1, 10, 13, tzinfo=timezone.utc)
+        prop.first_auction_price = 10000.0
+        s.commit()
+
+    _import(factory, path)
+    with factory() as s:
+        prop = s.query(Property).one()
+        assert prop.first_auction_at is not None
+        assert prop.first_auction_price == 10000.0
+
+
+def test_changed_sale_type_drops_the_previous_auction_schedule(tmp_path):
+    factory = _factory()
+    _import(factory, _write_list(tmp_path))
+    with factory() as s:
+        prop = s.query(Property).one()
+        prop.first_auction_at = datetime(2026, 12, 1, 13, tzinfo=timezone.utc)
+        prop.second_auction_at = datetime(2026, 12, 8, 13, tzinfo=timezone.utc)
+        prop.first_auction_price = 20000.0
+        prop.second_auction_price = 10000.0
+        prop.dates_fetched_at = datetime(2026, 11, 27, tzinfo=timezone.utc)
+        s.commit()
+
+    _import(factory, _write_list(tmp_path, modalidade="Venda Direta Online"))
+    with factory() as s:
+        prop = s.query(Property).one()
+        assert prop.modalidade == "Venda Direta Online"
+        assert prop.first_auction_at is None and prop.second_auction_at is None
+        assert prop.first_auction_price is None and prop.second_auction_price is None
+        assert prop.dates_fetched_at is None

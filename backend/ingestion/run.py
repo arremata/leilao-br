@@ -5,10 +5,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 from urllib import request as urllib_request
+from zoneinfo import ZoneInfo
 
 from loguru import logger
 from sqlalchemy import func, select
@@ -245,6 +246,36 @@ def _validate_snapshot_size(raw_count: int, active_count: int) -> None:
         )
 
 
+SAO_PAULO = ZoneInfo("America/Sao_Paulo")
+
+
+def _validate_list_date(
+    list_date: date | None, max_age_days: int, today: date | None = None,
+) -> None:
+    """Reject a manually downloaded list that is undated, old or in the future.
+
+    An old list would bring sold listings back and undo newer prices.
+    """
+    today = today or datetime.now(SAO_PAULO).date()
+    if list_date is None:
+        raise SnapshotValidationError("list has no generation date; download it again")
+    age = (today - list_date).days
+    if age < 0 or age > max_age_days:
+        raise SnapshotValidationError(
+            f"list generated on {list_date:%d/%m/%Y} is outside the accepted "
+            f"window of {max_age_days} days; download it again"
+        )
+
+
+def _clear_auction_schedule(prop: Property) -> None:
+    """Drop dates and prices that belong to the sale the listing has left."""
+    prop.first_auction_at = None
+    prop.second_auction_at = None
+    prop.first_auction_price = None
+    prop.second_auction_price = None
+    prop.dates_fetched_at = None
+
+
 def _read_detail_cursor(session_factory, source: str, uf: str) -> str:
     with session_factory() as session:
         checkpoint = session.execute(select(IngestionCheckpoint).where(
@@ -297,7 +328,14 @@ async def ingest(
     validate_photo_url: Callable[[str], bool] = _default_validate_photo_url,
     fetch_auction_dates=None,
     fetch_official_bid_statuses=None,
+    seen_at: Optional[datetime] = None,
 ) -> IngestSummary:
+    """Reconcile one source snapshot with the catalog.
+
+    seen_at: when the source published the snapshot. Defaults to now; a list
+    downloaded by hand passes its own generation date, so the catalog never
+    claims to be fresher than the list.
+    """
     summary = IngestSummary()
     try:
         # fetch_raw_async keeps the Playwright session on this event loop so the
@@ -327,6 +365,7 @@ async def ingest(
             raws = raws[:limit]
         seen_ids: list[str] = []
         now = datetime.now(timezone.utc)
+        seen_at = seen_at or now
         # Properties whose photo still needs resolving this run (new or
         # not-yet-fetched). Collected during the upsert loop, then HEAD-validated
         # concurrently after the loop (see comment below) -- 649 sequential HEADs
@@ -357,7 +396,7 @@ async def ingest(
                 if existing is None:
                     prop = Property(
                         source=adapter.source, source_id=n.source_id,
-                        status="active", first_seen_at=now, last_seen_at=now,
+                        status="active", first_seen_at=seen_at, last_seen_at=seen_at,
                     )
                     _apply_fields(prop, n)
                     if geocoder is not None:
@@ -386,8 +425,9 @@ async def ingest(
                             property_id=existing.id, event_type="praca_change",
                             old_value=existing.modalidade, new_value=n.modalidade,
                         ))
+                        _clear_auction_schedule(existing)
                     _apply_fields(existing, n)
-                    existing.last_seen_at = now
+                    existing.last_seen_at = seen_at
                     existing.status = "active"
                     for ev in events:
                         session.add(ev)
@@ -679,6 +719,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--source", default="caixa", help="Source adapter (default: caixa)")
     parser.add_argument("--uf", default="PR", help="State code, e.g. PR (default: PR)")
     parser.add_argument("--file", default=None, help="Local CSV path to ingest instead of fetching")
+    parser.add_argument(
+        "--max-age-days", type=int, default=None,
+        help="With --file, refuse a list generated more than N days ago",
+    )
     parser.add_argument("--geocode", action="store_true", help="Geocode new rows via Nominatim")
     return parser
 
@@ -699,6 +743,15 @@ def run_cli(
     fetch_auction_dates=None,
 ) -> IngestSummary:
     args = build_parser().parse_args(argv)
+    seen_at = None
+    if args.file:
+        from ingestion.adapters.caixa_csv import parse_list_date
+
+        list_date = parse_list_date(Path(args.file).read_bytes())
+        if args.max_age_days is not None:
+            _validate_list_date(list_date, args.max_age_days)
+        if list_date is not None:
+            seen_at = datetime.combine(list_date, time(12), tzinfo=SAO_PAULO)
     if session_factory is None:
         from db.base import get_engine, init_db, make_session_factory
 
@@ -717,6 +770,10 @@ def run_cli(
         session_factory, adapter, geocoder=geocoder,
         validate_photo_url=validate_photo_url,
         fetch_auction_dates=fetch_auction_dates,
+        # A list downloaded by a person is the whole input: the protected Caixa
+        # detail pages are not opened, and known dates and documents are kept.
+        date_limit=0 if args.file else None,
+        seen_at=seen_at,
     ))
 
 
