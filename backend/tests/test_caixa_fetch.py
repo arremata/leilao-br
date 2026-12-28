@@ -1,4 +1,6 @@
-from ingestion.adapters.caixa_csv import CaixaCsvAdapter
+import asyncio
+
+from ingestion.adapters.caixa_csv import CaixaCsvAdapter, describe_download_page
 
 SAMPLE = (
     "N° do imóvel;UF;Cidade;Bairro;Endereço;Preço;Valor de avaliação;Desconto;"
@@ -50,3 +52,25 @@ def test_fetch_raw_raises_on_empty_response():
     adapter = CaixaCsvAdapter(uf="PR", csv_bytes=b"")
     with pytest.raises(CaixaFetchError):
         adapter.fetch_raw()
+
+
+class _FakePage:
+    def __init__(self, title="", error=None):
+        self._title, self._error = title, error
+
+    async def title(self):
+        if self._error:
+            raise self._error
+        return self._title
+
+
+@pytest.mark.parametrize("page, status, expected", [
+    (_FakePage("Azion -  Default\n error page"), 403,
+     "Caixa refused access to the download page (HTTP 403, title 'Azion - Default error page')"),
+    (_FakePage("Imóveis Caixa"), 200,
+     "download form not found (HTTP 200, title 'Imóveis Caixa')"),
+    (_FakePage(error=RuntimeError("page closed")), None,
+     "download form not found (HTTP unknown, title '')"),
+])
+def test_describe_download_page_tells_block_from_layout_change(page, status, expected):
+    assert asyncio.run(describe_download_page(page, status)) == expected

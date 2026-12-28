@@ -235,6 +235,11 @@ The full platform will include:
 
 ## Changelog
 
+- **2026-12-28** — A coleta da Caixa passou a dizer no log o que recebeu quando
+  o formulário de download não aparece: acesso recusado (com o código HTTP) ou
+  página diferente da esperada (com o título). Antes só havia um tempo esgotado
+  procurando o campo de estado. A mudança não restabelece a coleta, parada
+  desde 27/11, nem altera o que é gravado.
 - **2026-10-20** — Corrigiu a casa da logo para seguir a logo oficial: as
   paredes deixaram de sair por cima do telhado (os dois "calombos"). Vale para
   a casinha do topo, o favicon, os ícones do app (192, 512 e iPhone) e o ícone

@@ -22,6 +22,7 @@ from typing import Optional
 from urllib.parse import parse_qs, urljoin, urlparse
 
 from loguru import logger
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from playwright.async_api import async_playwright
 
 from ingestion.adapters.base import NormalizedProperty, RawListing
@@ -71,6 +72,22 @@ def looks_like_captcha(raw: bytes) -> bool:
         or b"<html" in head
         or b"<head" in head
     )
+
+
+async def describe_download_page(page, status: Optional[int]) -> str:
+    """Summarize what Caixa served instead of the download form.
+
+    Never raises: it runs while another failure is already being reported.
+    """
+    try:
+        title = " ".join((await page.title()).split())[:120]
+    except Exception:
+        title = ""
+    summary = f"HTTP {status or 'unknown'}, title {title!r}"
+    if status in (401, 403, 429):
+        return f"Caixa refused access to the download page ({summary})"
+    return f"download form not found ({summary})"
+
 
 # Maps normalized (lower/stripped) CSV headers -> canonical raw keys.
 CAIXA_HEADER_MAP = {
@@ -201,7 +218,13 @@ class CaixaCsvAdapter:
                 viewport={"width": 1440, "height": 900},
             )
             self._page = self._context.pages[0] if self._context.pages else await self._context.new_page()
-            await self._page.goto(DOWNLOAD_PAGE_URL, wait_until="networkidle", timeout=60000)
+            response = await self._page.goto(DOWNLOAD_PAGE_URL, wait_until="networkidle", timeout=60000)
+            try:
+                await self._page.wait_for_selector("#cmb_estado", timeout=30000)
+            except PlaywrightTimeoutError as e:
+                raise CaixaFetchError(await describe_download_page(
+                    self._page, response.status if response else None,
+                )) from e
             await self._page.select_option("#cmb_estado", self.uf)
             async with self._page.expect_download(timeout=60000) as dl_info:
                 await self._page.click("#btn_next1")
